@@ -4,6 +4,9 @@ A 3-service chat stack for demoing **AI Monitoring + Distributed Tracing + Brows
 in New Relic. Talks directly to OpenAI, Anthropic, and Gemini using your own
 API keys.
 
+**New here?** See [GUIDE.md](GUIDE.md) for step-by-step install + demo
+instructions. This README is the reference doc.
+
 ## Architecture
 
 ```
