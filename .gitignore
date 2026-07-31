@@ -1,0 +1,13 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+newrelic_agent.log
+.DS_Store
+accounts.json
+runtime_config.json
+demo_scenario.json
+alert_state.json
+static/nr-browser-snippet.html
+*.bak

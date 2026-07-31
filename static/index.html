@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NR AI Monitoring Demo · Multi-model compare</title>
+  <style>
+    :root {
+      --bg: #0b0e14; --panel: #131820; --text: #e6edf3; --muted: #8b949e;
+      --accent: #58a6ff; --user: #1f6feb; --border: #30363d;
+      --openai: #10a37f; --anthropic: #d97757; --gemini: #4285f4;
+      --ok: #3fb950; --warn: #d29922; --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 14px/1.5 -apple-system, "SF Pro", ui-sans-serif, system-ui;
+      display: flex; flex-direction: column; min-height: 100vh;
+    }
+    header {
+      display: flex; gap: 12px; align-items: center; padding: 12px 20px;
+      border-bottom: 1px solid var(--border); background: var(--panel);
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+    header .badge {
+      font-size: 11px; color: var(--muted); padding: 2px 8px;
+      border: 1px solid var(--border); border-radius: 4px;
+    }
+    main { flex: 1; display: flex; flex-direction: column; max-width: 1400px; width: 100%; margin: 0 auto; padding: 16px 20px; }
+
+    .models {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 16px; margin-bottom: 12px;
+    }
+    .models-header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .models-header h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .models-header .actions { margin-left: auto; display: flex; gap: 6px; }
+    .models-header button {
+      font-size: 11px; padding: 4px 8px; background: transparent;
+      color: var(--muted); border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
+    }
+    .models-header button:hover { color: var(--text); border-color: var(--accent); }
+
+    .provider-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
+    .provider-label {
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+      padding: 2px 8px; border-radius: 3px; width: 90px; text-align: center;
+    }
+    .provider-label.openai    { background: color-mix(in srgb, var(--openai) 20%, transparent); color: var(--openai); }
+    .provider-label.anthropic { background: color-mix(in srgb, var(--anthropic) 20%, transparent); color: var(--anthropic); }
+    .provider-label.gemini    { background: color-mix(in srgb, var(--gemini) 20%, transparent); color: var(--gemini); }
+    .model-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 999px;
+      cursor: pointer; user-select: none; font-size: 13px;
+    }
+    .model-chip:hover { border-color: var(--accent); }
+    .model-chip input { margin: 0; }
+    .model-chip.on { background: color-mix(in srgb, var(--accent) 15%, var(--bg)); border-color: var(--accent); }
+
+    .prompt-area {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; display: flex; gap: 8px; margin-bottom: 16px;
+    }
+    textarea {
+      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 10px 12px; font: inherit; resize: vertical;
+      min-height: 60px; max-height: 240px;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); }
+    button.send {
+      background: var(--accent); color: #000; border: none; padding: 10px 24px;
+      font-weight: 600; border-radius: 6px; cursor: pointer; align-self: stretch;
+    }
+    button.send:hover { filter: brightness(1.1); }
+    button.send:disabled { opacity: 0.5; cursor: not-allowed; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .hint kbd {
+      font-size: 10px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 3px; padding: 1px 5px; font-family: inherit;
+    }
+
+    .history { display: flex; flex-direction: column; gap: 16px; }
+    .turn {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 16px;
+    }
+    .turn .user {
+      font-weight: 500; white-space: pre-wrap; padding-bottom: 10px;
+      border-bottom: 1px solid var(--border); margin-bottom: 12px;
+    }
+    .turn .user::before { content: "❯ "; color: var(--accent); }
+    .grid {
+      display: grid; gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    }
+    .card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px 12px; display: flex; flex-direction: column; min-height: 100px;
+    }
+    .card .head {
+      display: flex; align-items: center; gap: 6px; font-size: 11px;
+      padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 8px;
+    }
+    .card .head .name { font-weight: 600; color: var(--text); font-size: 12px; }
+    .card .head .latency { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .card .head .latency.done { color: var(--ok); }
+    .card .head .latency.err { color: var(--err); }
+    .card .body { white-space: pre-wrap; flex: 1; font-size: 13px; line-height: 1.55; }
+    .card .body.pending::after {
+      content: "▋"; color: var(--accent); animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%,50%{opacity:1} 51%,100%{opacity:0.2} }
+
+    .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+    .empty code { background: var(--panel); padding: 2px 6px; border-radius: 3px; }
+
+    /* ── Settings modal ─────────────────────────────── */
+    .icon-btn {
+      background: transparent; border: 1px solid var(--border); border-radius: 6px;
+      color: var(--muted); cursor: pointer; padding: 4px 8px; font: inherit;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--accent); }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11px;
+      padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+    }
+    .status-pill .dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+    }
+    .status-pill.off .dot { background: var(--muted); }
+    .status-pill.off { color: var(--muted); }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+      display: none; align-items: center; justify-content: center; z-index: 100;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 24px; min-width: 440px; max-width: 560px;
+    }
+    .modal h2 { margin: 0 0 16px; font-size: 15px; }
+    .modal .row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+    .modal label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .modal select, .modal input[type=text] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 10px; font: inherit;
+    }
+    .modal .toggle {
+      display: flex; align-items: center; gap: 10px; cursor: pointer;
+    }
+    .modal .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+    .modal .helper { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .modal .footer {
+      display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px;
+    }
+    .modal button {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 16px; font: inherit; cursor: pointer;
+    }
+    .modal button.primary { background: var(--accent); color: #000; border: none; font-weight: 600; }
+    .modal button:hover { filter: brightness(1.1); }
+    .modal button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .banner {
+      background: color-mix(in srgb, var(--warn) 15%, var(--bg));
+      border: 1px solid var(--warn); border-radius: 6px;
+      padding: 10px 12px; font-size: 12px; margin-bottom: 12px; display: none;
+    }
+    .banner.show { display: block; }
+    .banner strong { color: var(--warn); }
+
+    /* ── Demo scenario picker ────────────────────── */
+    .scenario-pill {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11px;
+      padding: 3px 10px; border-radius: 999px; cursor: pointer;
+      border: 1px solid var(--border); background: transparent; color: var(--muted);
+      font: inherit; font-size: 11px;
+    }
+    .scenario-pill .dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+    }
+    .scenario-pill.problem {
+      border-color: var(--err); color: var(--err);
+    }
+    .scenario-pill.problem .dot { background: var(--err); }
+    .scenario-pill:hover { color: var(--text); border-color: var(--accent); }
+
+    .scenario-banner {
+      background: color-mix(in srgb, var(--err) 15%, var(--bg));
+      border: 1px solid var(--err); border-radius: 8px;
+      padding: 12px 16px; margin-bottom: 12px; font-size: 13px;
+      display: none;
+    }
+    .scenario-banner.show { display: block; }
+    .scenario-banner h3 {
+      margin: 0 0 6px; font-size: 14px; color: var(--err);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .scenario-banner .label-pill {
+      background: var(--err); color: #000; font-size: 10px;
+      padding: 2px 8px; border-radius: 999px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .scenario-banner .desc { color: var(--text); margin: 4px 0; }
+    .scenario-banner .look-for {
+      color: var(--muted); font-size: 12px; margin-top: 6px;
+    }
+    .scenario-banner .look-for strong { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NR AI Monitoring Demo</h1>
+    <span class="badge">multi-model compare</span>
+    <span class="status-pill" id="aim-status"><span class="dot"></span><span id="aim-status-text">AIM on · account —</span></span>
+    <button class="scenario-pill" id="scenario-btn" title="Pick a demo scenario">
+      <span class="dot"></span><span id="scenario-label">Healthy</span>
+    </button>
+    <button class="scenario-pill" id="loadgen-btn" title="Background traffic generator. Click to toggle." style="border-color: var(--border);">
+      <span class="dot" style="background: var(--muted); opacity: 0.4;"></span><span id="loadgen-label">Loadgen off</span>
+    </button>
+    <div style="flex:1"></div>
+    <span class="badge" id="selected-count">0 models selected</span>
+    <a href="/install" target="_blank" class="badge" style="text-decoration:none; color:var(--accent); border-color:var(--accent);" title="See how the NR Browser Agent is installed">How NR is installed →</a>
+    <button class="icon-btn" id="settings-btn" title="Settings">⚙︎</button>
+  </header>
+
+  <div class="modal-bg" id="settings-modal">
+    <div class="modal">
+      <h2>AIM telemetry settings</h2>
+      <div class="banner" id="banner"></div>
+      <div class="row">
+        <label class="toggle">
+          <input type="checkbox" id="enabled-toggle" />
+          <div>
+            <div><strong>Send AIM telemetry</strong></div>
+            <div class="helper">When off, LLM calls still work but no AIM events reach NR (implemented via <code>newrelic.agent.ignore_transaction()</code>, runtime-toggle — no restart).</div>
+          </div>
+        </label>
+      </div>
+      <div class="row">
+        <label for="account-select">Target account</label>
+        <select id="account-select"></select>
+        <div class="helper">Changing account updates <code>.env</code> and restarts the NR agent. Add entries in <code>accounts.json</code> (license keys stay server-side).</div>
+      </div>
+      <div class="footer">
+        <button id="settings-cancel">Cancel</button>
+        <button class="primary" id="settings-apply">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <div class="scenario-banner" id="scenario-banner">
+      <h3>
+        Demo scenario active
+        <span class="label-pill" id="banner-label">SLOW GUARDRAIL</span>
+      </h3>
+      <div class="desc" id="banner-desc"></div>
+      <div class="look-for"><strong>Look for in NR:</strong> <span id="banner-look-for"></span></div>
+    </div>
+
+    <div class="modal-bg" id="scenario-modal">
+      <div class="modal" style="min-width: 520px; max-width: 640px;">
+        <h2>Demo scenario</h2>
+        <p style="color:var(--muted); font-size:12px; margin:0 0 12px;">
+          Each scenario injects a deterministic failure pattern. <strong>Switch now</strong> flips it instantly. <strong>Auto-demo</strong> drives baseline traffic first, then switches and drives more — perfect "before / after" picture in NR.
+        </p>
+        <div id="auto-demo-progress" style="display:none; padding:10px 12px; margin:0 0 12px; border-radius:6px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border: 1px solid var(--accent); font-size:12px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background: var(--accent); animation: blink 1s infinite;"></span>
+            <strong id="auto-phase">Running…</strong>
+            <span style="color:var(--muted); margin-left:auto;" id="auto-eta"></span>
+            <button id="auto-cancel" style="background:transparent; border:1px solid var(--border); color:var(--muted); padding:2px 8px; border-radius:4px; cursor:pointer; font-size:11px;">Cancel</button>
+          </div>
+          <div style="margin-top:6px; height:4px; background:var(--bg); border-radius:2px; overflow:hidden;">
+            <div id="auto-bar" style="height:100%; width:0%; background:var(--accent); transition:width 0.3s;"></div>
+          </div>
+          <div id="auto-event-log" style="margin-top:8px; max-height:80px; overflow-y:auto; font-family:ui-monospace, monospace; font-size:10px; color:var(--muted);"></div>
+        </div>
+        <div id="scenario-list"></div>
+        <div class="footer">
+          <button id="scenario-cancel">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="models">
+      <div class="models-header">
+        <h2>Models</h2>
+        <div class="actions">
+          <button id="preset-fast">Fast tier</button>
+          <button id="preset-all">Select all</button>
+          <button id="preset-none">Clear</button>
+        </div>
+      </div>
+      <div id="providers"></div>
+    </div>
+
+    <div class="prompt-area">
+      <textarea id="input" placeholder="Ask every selected model the same question — press ⌘/Ctrl+Enter to send"></textarea>
+      <button class="send" id="send">Send</button>
+    </div>
+    <div class="hint">
+      Each selected model fires a separate call, so each one shows up as its own
+      <code>LlmChatCompletionSummary</code> event in NR AIM. Check
+      <code>APM → demo-ai-monitoring → AI Monitoring</code> after sending.
+    </div>
+
+    <div class="history" id="history">
+      <div class="empty" id="empty-state">
+        Pick a few models above, ask a prompt, compare latency + answer quality side-by-side.
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const FAST_TIER = new Set([
+      "openai:gpt-4o-mini",
+      "anthropic:claude-haiku-4-5",
+      "gemini:gemini-25-flash-lite",
+    ]);
+
+    const providersEl = document.getElementById("providers");
+    const historyEl = document.getElementById("history");
+    const emptyEl = document.getElementById("empty-state");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const countBadge = document.getElementById("selected-count");
+
+    let providers = {};
+    const selected = new Set();  // keys like "openai:gpt-4o-mini"
+
+    async function loadProviders() {
+      providers = await (await fetch("/api/providers")).json();
+      for (const [pid, info] of Object.entries(providers)) {
+        const row = document.createElement("div");
+        row.className = "provider-row";
+        const lbl = document.createElement("span");
+        lbl.className = "provider-label " + pid;
+        lbl.textContent = pid;
+        row.appendChild(lbl);
+        for (const model of info.options) {
+          const key = `${pid}:${model}`;
+          const chip = document.createElement("label");
+          chip.className = "model-chip";
+          chip.dataset.key = key;
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.addEventListener("change", () => toggle(key, chip, cb.checked));
+          chip.appendChild(cb);
+          const txt = document.createElement("span");
+          txt.textContent = model;
+          chip.appendChild(txt);
+          row.appendChild(chip);
+          if (FAST_TIER.has(key)) {
+            cb.checked = true;
+            toggle(key, chip, true);
+          }
+        }
+        providersEl.appendChild(row);
+      }
+    }
+
+    function toggle(key, chipEl, on) {
+      if (on) selected.add(key);
+      else selected.delete(key);
+      chipEl.classList.toggle("on", on);
+      countBadge.textContent = `${selected.size} model${selected.size === 1 ? "" : "s"} selected`;
+    }
+
+    document.getElementById("preset-fast").addEventListener("click", () => setAll(k => FAST_TIER.has(k)));
+    document.getElementById("preset-all").addEventListener("click", () => setAll(() => true));
+    document.getElementById("preset-none").addEventListener("click", () => setAll(() => false));
+
+    function setAll(pred) {
+      for (const chip of document.querySelectorAll(".model-chip")) {
+        const cb = chip.querySelector("input");
+        const want = pred(chip.dataset.key);
+        if (cb.checked !== want) {
+          cb.checked = want;
+          toggle(chip.dataset.key, chip, want);
+        }
+      }
+    }
+
+    input.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        send();
+      }
+    });
+    sendBtn.addEventListener("click", send);
+
+    async function send() {
+      const prompt = input.value.trim();
+      if (!prompt || selected.size === 0) return;
+      if (emptyEl) emptyEl.remove();
+
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Sending…";
+
+      const turn = makeTurn(prompt, [...selected]);
+      historyEl.prepend(turn.el);
+
+      const jobs = [...selected].map((key) => runOne(key, prompt, turn.cards[key]));
+      await Promise.allSettled(jobs);
+
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Send";
+      input.value = "";
+      input.focus();
+    }
+
+    function makeTurn(prompt, keys) {
+      const el = document.createElement("div");
+      el.className = "turn";
+      const u = document.createElement("div");
+      u.className = "user";
+      u.textContent = prompt;
+      el.appendChild(u);
+
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      const cards = {};
+      for (const key of keys) {
+        const [pid, model] = key.split(":");
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="head">
+            <span class="provider-label ${pid}">${pid}</span>
+            <span class="name">${model}</span>
+            <span class="latency">…</span>
+          </div>
+          <div class="body pending"></div>`;
+        grid.appendChild(card);
+        cards[key] = {
+          body: card.querySelector(".body"),
+          latency: card.querySelector(".latency"),
+        };
+      }
+      el.appendChild(grid);
+      return { el, cards };
+    }
+
+    async function runOne(key, prompt, card) {
+      const [provider, model] = key.split(":");
+      const t0 = performance.now();
+      let tick;
+      tick = setInterval(() => {
+        card.latency.textContent = `${Math.round(performance.now() - t0)} ms`;
+      }, 100);
+
+      try {
+        const res = await fetch(`/api/chat/${provider}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, model, user_id: "demo-user-1" }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        if (provider === "gemini") {
+          const data = await res.json();
+          card.body.textContent = data.content;
+        } else {
+          card.body.textContent = "";
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            card.body.textContent += decoder.decode(value);
+          }
+        }
+        const ms = Math.round(performance.now() - t0);
+        card.latency.textContent = `${ms} ms`;
+        card.latency.classList.add("done");
+      } catch (err) {
+        card.body.textContent = "Error: " + err.message;
+        card.latency.textContent = "failed";
+        card.latency.classList.add("err");
+      } finally {
+        clearInterval(tick);
+        card.body.classList.remove("pending");
+      }
+    }
+
+    loadProviders();
+
+    // ── Demo scenario picker ───────────────────────────────
+    const scenarioBtn = document.getElementById("scenario-btn");
+    const scenarioLabel = document.getElementById("scenario-label");
+    const scenarioModal = document.getElementById("scenario-modal");
+    const scenarioList = document.getElementById("scenario-list");
+    const scenarioCancel = document.getElementById("scenario-cancel");
+    const scenarioBanner = document.getElementById("scenario-banner");
+    const bannerLabel = document.getElementById("banner-label");
+    const bannerDesc = document.getElementById("banner-desc");
+    const bannerLookFor = document.getElementById("banner-look-for");
+
+    async function refreshScenario() {
+      const r = await fetch("/api/demo-mode");
+      if (!r.ok) return;
+      const d = await r.json();
+      scenarioLabel.textContent = d.active.label;
+      const isProblem = d.scenario !== "healthy";
+      scenarioBtn.classList.toggle("problem", isProblem);
+      if (isProblem) {
+        bannerLabel.textContent = d.active.label;
+        bannerDesc.textContent = d.active.description;
+        bannerLookFor.textContent = d.active.look_for;
+        scenarioBanner.classList.add("show");
+      } else {
+        scenarioBanner.classList.remove("show");
+      }
+      // Render the modal list
+      scenarioList.innerHTML = "";
+      for (const [key, s] of Object.entries(d.scenarios)) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.padding = "10px";
+        row.style.border = "1px solid var(--border)";
+        row.style.borderRadius = "6px";
+        row.style.marginBottom = "8px";
+        row.style.background = key === d.scenario ? "color-mix(in srgb, var(--accent) 15%, var(--bg))" : "var(--bg)";
+
+        const isProblem = key !== "healthy";
+        row.innerHTML = `
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+            <strong>${s.label}</strong>
+            ${key === d.scenario ? '<span style="font-size:10px; color:var(--ok);">● ACTIVE</span>' : ""}
+            <span style="font-family:monospace; color:var(--muted); font-size:10px;">${key}</span>
+            <div style="flex:1"></div>
+            <button class="row-switch" data-key="${key}" style="font-size:11px; padding:4px 10px; background:var(--bg); color:var(--muted); border:1px solid var(--border); border-radius:4px; cursor:pointer;">Switch now</button>
+            ${isProblem ? `<button class="row-auto" data-key="${key}" style="font-size:11px; padding:4px 10px; background:var(--accent); color:#000; border:none; border-radius:4px; cursor:pointer; font-weight:600;">Auto-demo →</button>` : ''}
+          </div>
+          <div style="color:var(--muted); font-size:12px;">${s.description}</div>
+          <div style="color:var(--muted); font-size:11px; margin-top:4px;"><strong style="color:var(--accent);">In NR:</strong> ${s.look_for}</div>
+        `;
+        scenarioList.appendChild(row);
+      }
+      // Wire up the buttons (delegated)
+      scenarioList.querySelectorAll(".row-switch").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await fetch("/api/demo-mode", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scenario: btn.dataset.key }),
+          });
+          refreshScenario();
+        });
+      });
+      scenarioList.querySelectorAll(".row-auto").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const r = await fetch("/api/demo-mode/auto", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scenario: btn.dataset.key }),
+          });
+          if (!r.ok) {
+            const err = await r.json().catch(() => ({}));
+            alert("Auto-demo failed: " + (err.detail || r.statusText));
+            return;
+          }
+          startAutoDemoPolling();
+        });
+      });
+    }
+
+    // ── Auto-demo polling ────────────────────────────────
+    const autoDemoBox = document.getElementById("auto-demo-progress");
+    const autoPhase = document.getElementById("auto-phase");
+    const autoBar = document.getElementById("auto-bar");
+    const autoEta = document.getElementById("auto-eta");
+    const autoEventLog = document.getElementById("auto-event-log");
+    const autoCancelBtn = document.getElementById("auto-cancel");
+    let autoPollTimer = null;
+
+    autoCancelBtn.addEventListener("click", async () => {
+      await fetch("/api/demo-mode/auto/cancel", { method: "POST" });
+    });
+
+    function phaseLabel(p) {
+      return ({
+        "idle": "Idle",
+        "baseline": "Phase 1/2 · Baseline traffic (healthy)",
+        "switching": "Switching scenario (deploy marker)",
+        "scenario_active": "Phase 2/2 · Scenario active (broken)",
+        "complete": "Complete",
+        "error": "Error",
+      })[p] || p;
+    }
+
+    async function pollAutoDemoOnce() {
+      const r = await fetch("/api/demo-mode/auto/status");
+      if (!r.ok) return null;
+      const d = await r.json();
+      autoPhase.textContent = phaseLabel(d.phase);
+      const total = d.total_steps || 1;
+      const pct = Math.min(100, Math.round((d.completed_steps / total) * 100));
+      autoBar.style.width = pct + "%";
+      autoEta.textContent = d.completed_steps + "/" + d.total_steps;
+      autoEventLog.innerHTML = (d.events || []).map(e => {
+        const time = new Date(e.ts).toLocaleTimeString();
+        return `<div>[${time}] ${e.msg}</div>`;
+      }).join("");
+      autoEventLog.scrollTop = autoEventLog.scrollHeight;
+      return d;
+    }
+
+    async function startAutoDemoPolling() {
+      autoDemoBox.style.display = "block";
+      if (autoPollTimer) clearInterval(autoPollTimer);
+      const tick = async () => {
+        const d = await pollAutoDemoOnce();
+        if (d && !d.running) {
+          clearInterval(autoPollTimer);
+          autoPollTimer = null;
+          // Linger 5s on the final state, then refresh & hide
+          setTimeout(() => {
+            autoDemoBox.style.display = "none";
+            refreshScenario();
+          }, 5000);
+        } else {
+          refreshScenario();  // keep header pill in sync
+        }
+      };
+      tick();
+      autoPollTimer = setInterval(tick, 2000);
+    }
+
+    // Resume polling if user navigates to the page during a run
+    pollAutoDemoOnce().then(d => {
+      if (d && d.running) startAutoDemoPolling();
+    });
+
+    // ── Loadgen toggle ─────────────────────────────────────
+    const loadgenBtn = document.getElementById("loadgen-btn");
+    const loadgenLabel = document.getElementById("loadgen-label");
+    const loadgenDot = loadgenBtn.querySelector(".dot");
+    let loadgenPollTimer = null;
+
+    async function refreshLoadgen() {
+      const r = await fetch("/api/loadgen/status");
+      if (!r.ok) return false;
+      const d = await r.json();
+      if (d.running) {
+        loadgenDot.style.background = "var(--ok)";
+        loadgenDot.style.opacity = "1";
+        loadgenBtn.style.borderColor = "var(--ok)";
+        loadgenBtn.style.color = "var(--ok)";
+        loadgenLabel.textContent = `Loadgen on · ${d.requests_sent} reqs · every ${d.interval_sec}s`;
+      } else {
+        loadgenDot.style.background = "var(--muted)";
+        loadgenDot.style.opacity = "0.4";
+        loadgenBtn.style.borderColor = "var(--border)";
+        loadgenBtn.style.color = "var(--muted)";
+        loadgenLabel.textContent = "Loadgen off";
+      }
+      return d.running;
+    }
+
+    loadgenBtn.addEventListener("click", async () => {
+      const r = await fetch("/api/loadgen/status");
+      const d = await r.json();
+      if (d.running) {
+        await fetch("/api/loadgen/stop", { method: "POST" });
+      } else {
+        await fetch("/api/loadgen/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+      }
+      await refreshLoadgen();
+      // While running, update the count every 5s so the SC can see it tick
+      if (loadgenPollTimer) { clearInterval(loadgenPollTimer); loadgenPollTimer = null; }
+      const running = await refreshLoadgen();
+      if (running) loadgenPollTimer = setInterval(refreshLoadgen, 5000);
+    });
+
+    // Initial state + start polling if already running
+    refreshLoadgen().then(running => {
+      if (running) loadgenPollTimer = setInterval(refreshLoadgen, 5000);
+    });
+
+    scenarioBtn.addEventListener("click", () => scenarioModal.classList.add("open"));
+    scenarioCancel.addEventListener("click", () => scenarioModal.classList.remove("open"));
+    scenarioModal.addEventListener("click", (e) => {
+      if (e.target === scenarioModal) scenarioModal.classList.remove("open");
+    });
+    refreshScenario();
+
+    // ── Settings ────────────────────────────────────────────
+    const settingsBtn = document.getElementById("settings-btn");
+    const modal = document.getElementById("settings-modal");
+    const enabledToggle = document.getElementById("enabled-toggle");
+    const accountSelect = document.getElementById("account-select");
+    const applyBtn = document.getElementById("settings-apply");
+    const cancelBtn = document.getElementById("settings-cancel");
+    const banner = document.getElementById("banner");
+    const statusPill = document.getElementById("aim-status");
+    const statusText = document.getElementById("aim-status-text");
+
+    let currentConfig = null;
+
+    async function loadConfig() {
+      const res = await fetch("/api/config");
+      const cfg = await res.json();
+      currentConfig = cfg;
+      accountSelect.innerHTML = "";
+      for (const a of cfg.accounts) {
+        const opt = document.createElement("option");
+        opt.value = a.id;
+        opt.textContent = `${a.name} (${a.id})`;
+        if (cfg.effective_account_id === a.id) opt.selected = true;
+        accountSelect.appendChild(opt);
+      }
+      enabledToggle.checked = cfg.enabled;
+      renderStatusPill(cfg);
+    }
+
+    function renderStatusPill(cfg) {
+      const acct = cfg.accounts.find(a => a.id === cfg.effective_account_id);
+      const label = acct ? `${acct.name} (${acct.id})` : "no account";
+      if (cfg.enabled) {
+        statusPill.classList.remove("off");
+        statusText.textContent = `AIM on · ${label}`;
+      } else {
+        statusPill.classList.add("off");
+        statusText.textContent = `AIM off · ${label}`;
+      }
+    }
+
+    settingsBtn.addEventListener("click", () => {
+      banner.classList.remove("show");
+      loadConfig();
+      modal.classList.add("open");
+    });
+    cancelBtn.addEventListener("click", () => modal.classList.remove("open"));
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+
+    applyBtn.addEventListener("click", async () => {
+      applyBtn.disabled = true;
+      applyBtn.textContent = "Applying…";
+      try {
+        const res = await fetch("/api/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: enabledToggle.checked,
+            account_id: parseInt(accountSelect.value, 10),
+          }),
+        });
+        const data = await res.json();
+        if (data.restart_required) {
+          banner.innerHTML = `<strong>Account changed.</strong> Restart the NR agent to apply. <button class="primary" id="restart-now" style="margin-left:8px;padding:4px 12px">Restart now</button>`;
+          banner.classList.add("show");
+          document.getElementById("restart-now").addEventListener("click", doRestart);
+        } else {
+          modal.classList.remove("open");
+          await loadConfig();
+        }
+      } catch (err) {
+        banner.innerHTML = `<strong>Error:</strong> ${err.message}`;
+        banner.classList.add("show");
+      } finally {
+        applyBtn.disabled = false;
+        applyBtn.textContent = "Apply";
+      }
+    });
+
+    async function doRestart() {
+      banner.innerHTML = "<strong>Restarting…</strong> waiting for server to come back up.";
+      try { await fetch("/api/restart", { method: "POST" }); } catch {}
+      // Poll /api/config until the server answers again
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 1500));
+        try {
+          const res = await fetch("/api/config");
+          if (res.ok) {
+            const cfg = await res.json();
+            currentConfig = cfg;
+            renderStatusPill(cfg);
+            modal.classList.remove("open");
+            banner.classList.remove("show");
+            return;
+          }
+        } catch { /* server still down */ }
+      }
+      banner.innerHTML = "<strong>Restart timed out.</strong> Check the terminal — run.sh should auto-relaunch.";
+    }
+
+    loadConfig();
+  </script>
+</body>
+</html>
